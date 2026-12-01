@@ -172,6 +172,9 @@ class RequestWatcher extends Watcher
             if ($context = $this->laravelContext()) {
                 $fields['context'] = $context;
             }
+            if ($execution->userId !== null && $this->recorder->config('capture.auth', true)) {
+                $fields['auth'] = $this->auth($request);
+            }
 
             $this->recorder->recordExecution($execution, 'request', $this->hooks()->redact('requests', $fields));
         } finally {
@@ -195,6 +198,64 @@ class RequestWatcher extends Watcher
             }
         } catch (\Throwable) {
         }
+    }
+
+    /**
+     * How the request authenticated, for shared-credential detection. Tokens are
+     * identified by their database id and name and sessions by a hash of their id;
+     * neither secret leaves the app. Reads only already-loaded state (no queries).
+     *
+     * @return array{type: string, id?: string, name?: string|null}|null
+     */
+    private function auth(?Request $request): ?array
+    {
+        try {
+            $user = $this->app->resolved('auth') ? $this->app['auth']->guard()->user() : null;
+
+            if (is_object($user)) {
+                // Sanctum (currentAccessToken) and Passport (token); Sanctum's TransientToken
+                // (SPA cookie auth) has no key and falls through to the session.
+                foreach (['currentAccessToken', 'token'] as $method) {
+                    $token = method_exists($user, $method) ? $user->{$method}() : null;
+                    if (is_object($token) && method_exists($token, 'getKey') && $token->getKey() !== null) {
+                        $attributes = method_exists($token, 'getAttributes') ? $token->getAttributes() : [];
+
+                        return [
+                            'type' => 'token',
+                            'id' => substr((string) $token->getKey(), 0, 64),
+                            'name' => isset($attributes['name']) ? substr((string) $attributes['name'], 0, 255) : null,
+                        ];
+                    }
+                }
+            }
+
+            if ($request !== null && $request->hasSession() && ($id = $request->session()->getId())) {
+                $ua = (string) $request->userAgent();
+
+                return [
+                    'type' => 'session',
+                    'id' => substr(hash('sha256', $id), 0, 16),
+                    // Device kind + browser fingerprint hash: tells two people apart from one person's phone + laptop.
+                    'device' => $this->deviceClass($ua),
+                    'ua' => $ua !== '' ? substr(hash('sha256', $ua), 0, 12) : null,
+                ];
+            }
+
+            return ['type' => 'other'];
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function deviceClass(string $ua): string
+    {
+        return match (true) {
+            $ua === '' => 'unknown',
+            (bool) preg_match('/bot|crawl|spider|curl|wget|python|okhttp|guzzle|postman|insomnia/i', $ua) => 'bot',
+            (bool) preg_match('/ipad|tablet|kindle|silk|(android(?!.*mobile))/i', $ua) => 'tablet',
+            (bool) preg_match('/mobi|iphone|ipod|android|blackberry|opera mini|windows phone/i', $ua) => 'mobile',
+            default => 'desktop',
+        };
     }
 
     /** @return array<string, int> */

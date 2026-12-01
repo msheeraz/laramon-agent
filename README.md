@@ -33,6 +33,7 @@ php artisan vendor:publish --tag=laramon-config   # optional
 Create a project in Laramon (**Projects → New project**) and copy its token:
 
 ```dotenv
+LARAMON_ENABLED=true
 LARAMON_URL=https://laramon.example.com
 LARAMON_TOKEN=lm_xxxxxxxxxxxxxxxx
 ```

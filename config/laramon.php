@@ -67,6 +67,9 @@ return [
         'notifications' => (bool) env('LARAMON_CAPTURE_NOTIFICATIONS', ! env('LARAMON_IGNORE_NOTIFICATIONS', false)),
         'headers' => (bool) env('LARAMON_CAPTURE_HEADERS', true),
 
+        // How an authenticated request logged in: session (hashed id) or API token (id + name, never the secret).
+        'auth' => (bool) env('LARAMON_CAPTURE_AUTH', true),
+
         // Source code (±6 lines) around application frames of exceptions.
         'source_code' => (bool) env('LARAMON_CAPTURE_SOURCE_CODE', true),
 
